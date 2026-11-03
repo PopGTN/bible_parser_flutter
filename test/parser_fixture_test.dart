@@ -776,6 +776,16 @@ void main() {
       expect(ref.originRef, contains('1:1'));
     });
 
+    test('parseVerses also preserves origin ref from <xo>', () async {
+      final verses = await BibleParser.fromString(
+        _usfxCrossRefWithOrigin,
+        format: 'USFX',
+      ).verses.toList();
+
+      final ref = verses.single.crossReferences.single;
+      expect(ref.originRef, contains('1:1'));
+    });
+
     test('preserves divine name spans via <nd>', () async {
       final book = await _parseFirstBook(_usfxDivineName, 'USFX');
       final verse = _firstVerse(book!);
@@ -883,21 +893,24 @@ void main() {
       expect(headings.first.text, contains('Creation'));
     });
 
-    test('preserves non-Jesus speaker attribution in span metadata via <q who="...">', () async {
+    test(
+        'preserves non-Jesus speaker attribution in span metadata via <q who="...">',
+        () async {
       final book = await _parseFirstBook(_usfxQuoteWho, 'USFX');
       final verse = _firstVerse(book!);
 
       expect(verse!.spans, isNotEmpty);
-      final quoteSpans = verse.spans
-          .where((s) => s.metadata['quoteWho'] != null)
-          .toList();
+      final quoteSpans =
+          verse.spans.where((s) => s.metadata['quoteWho'] != null).toList();
 
       expect(quoteSpans, isNotEmpty,
-          reason: 'Expected spans with quoteWho metadata from <q who="Yahweh">');
+          reason:
+              'Expected spans with quoteWho metadata from <q who="Yahweh">');
       expect(quoteSpans.first.metadata['quoteWho'], equals('Yahweh'));
     });
 
-    test('preserves stanza break as chapter block with stanzaBreak metadata', () async {
+    test('preserves stanza break as chapter block with stanzaBreak metadata',
+        () async {
       final book = await _parseFirstBook(_usfxStanzaBreak, 'USFX');
 
       expect(book, isNotNull);
@@ -911,16 +924,16 @@ void main() {
       expect(stanzaBlocks.first.metadata['sourceTag'], equals('b'));
     });
 
-    test('preserves word metadata (Strong\'s, lemma, morph) from <w>', () async {
+    test('preserves word metadata (Strong\'s, lemma, morph) from <w>',
+        () async {
       final book = await _parseFirstBook(_usfxWordMetadata, 'USFX');
 
       expect(book, isNotNull);
       final verse = _firstVerse(book!);
       expect(verse, isNotNull);
 
-      final wordSpans = verse!.spans
-          .where((s) => s.kind == VerseSpanKind.word)
-          .toList();
+      final wordSpans =
+          verse!.spans.where((s) => s.kind == VerseSpanKind.word).toList();
 
       expect(wordSpans, isNotEmpty,
           reason: 'Expected a word span from <w> tag');
@@ -936,30 +949,28 @@ void main() {
 
       final introBlocks = book!.introductionBlocks;
       expect(introBlocks, isNotEmpty,
-          reason: 'Expected book-level introduction blocks from <imt>, <ip>, <is1>, <io1>');
+          reason:
+              'Expected book-level introduction blocks from <imt>, <ip>, <is1>, <io1>');
 
-      final introTitles = introBlocks
-          .where((b) => b.metadata['sourceTag'] == 'imt')
-          .toList();
+      final introTitles =
+          introBlocks.where((b) => b.metadata['sourceTag'] == 'imt').toList();
       expect(introTitles, hasLength(1));
       expect(introTitles.first.text, equals('Introduction to Genesis'));
 
-      final introParagraphs = introBlocks
-          .where((b) => b.metadata['sourceTag'] == 'ip')
-          .toList();
+      final introParagraphs =
+          introBlocks.where((b) => b.metadata['sourceTag'] == 'ip').toList();
       expect(introParagraphs, hasLength(1));
-      expect(introParagraphs.first.kind, equals(DocumentBlockKind.introduction));
+      expect(
+          introParagraphs.first.kind, equals(DocumentBlockKind.introduction));
 
-      final introOutlines = introBlocks
-          .where((b) => b.metadata['sourceTag'] == 'io1')
-          .toList();
+      final introOutlines =
+          introBlocks.where((b) => b.metadata['sourceTag'] == 'io1').toList();
       expect(introOutlines, hasLength(1));
       expect(introOutlines.first.kind, equals(DocumentBlockKind.introduction));
 
       final chapter = book.chapters.first;
-      final cdBlocks = chapter.blocks
-          .where((b) => b.metadata['sourceTag'] == 'cd')
-          .toList();
+      final cdBlocks =
+          chapter.blocks.where((b) => b.metadata['sourceTag'] == 'cd').toList();
       expect(cdBlocks, hasLength(1),
           reason: 'Expected <cd> chapter description as a chapter block');
       expect(cdBlocks.first.kind, equals(DocumentBlockKind.introduction));
@@ -1002,7 +1013,8 @@ void main() {
           .where((s) => s.kind == VerseSpanKind.foreignLanguage)
           .toList();
       expect(flSpans, isNotEmpty,
-          reason: 'Should have at least one foreignLanguage span from <fl> tags');
+          reason:
+              'Should have at least one foreignLanguage span from <fl> tags');
 
       // Just verify that a foreign language span exists with the expected text
       final flTexts = flSpans.map((s) => s.text).toList();
@@ -1019,9 +1031,8 @@ void main() {
           reason: 'Verse should contain spans for keyword and other text');
 
       // Find the span with kind keyword
-      final kSpans = verse.spans
-          .where((s) => s.kind == VerseSpanKind.keyword)
-          .toList();
+      final kSpans =
+          verse.spans.where((s) => s.kind == VerseSpanKind.keyword).toList();
       expect(kSpans, isNotEmpty,
           reason: 'Should have at least one keyword span');
 
@@ -1030,7 +1041,8 @@ void main() {
           reason: 'Keyword span should contain the text inside <k>');
     });
 
-    test('preserves <xt> cross-reference text as structured CrossReference', () async {
+    test('preserves <xt> cross-reference text as structured CrossReference',
+        () async {
       final book = await _parseFirstBook(_usfxCrossRefXt, 'USFX');
       final verse = _firstVerse(book!);
 
@@ -1045,16 +1057,16 @@ void main() {
           reason: '<xo> origin should be preserved alongside <xt>');
     });
 
-    test('<fl> inside a footnote does not corrupt verse-level span kinds', () async {
+    test('<fl> inside a footnote does not corrupt verse-level span kinds',
+        () async {
       final book = await _parseFirstBook(_usfxFlInsideFootnote, 'USFX');
       final verse = _firstVerse(book!);
 
       expect(verse, isNotNull);
 
       // The text after the footnote should be a normal span, not foreignLanguage.
-      final postFootnoteSpans = verse!.spans
-          .where((s) => s.text.contains('plain text'))
-          .toList();
+      final postFootnoteSpans =
+          verse!.spans.where((s) => s.text.contains('plain text')).toList();
       expect(postFootnoteSpans, isNotEmpty,
           reason: 'Text after footnote should be present as a span');
 
@@ -1064,7 +1076,8 @@ void main() {
               s.text.contains('plain text'))
           .toList();
       expect(corruptedSpans, isEmpty,
-          reason: '<fl> inside a footnote must not mark following verse text as foreignLanguage');
+          reason:
+              '<fl> inside a footnote must not mark following verse text as foreignLanguage');
     });
 
     test('<fe> endnote produces a Footnote in verse.footnotes', () async {
@@ -1078,7 +1091,8 @@ void main() {
           reason: 'Endnote body text should be preserved');
     });
 
-    test('<fk> keyword inside footnote contributes to footnote bodyText', () async {
+    test('<fk> keyword inside footnote contributes to footnote bodyText',
+        () async {
       final book = await _parseFirstBook(_usfxFootnoteKeyword, 'USFX');
       final verse = _firstVerse(book!);
 
@@ -1100,28 +1114,27 @@ void main() {
           reason: 'Plain cross-reference text should become the label');
     });
 
-    test('<sr> section range produces heading block with sourceTag sr', () async {
+    test('<sr> section range produces heading block with sourceTag sr',
+        () async {
       final book = await _parseFirstBook(_usfxSectionRange, 'USFX');
       expect(book, isNotNull);
       final chapter = book!.chapters.first;
 
-      final srBlocks = chapter.blocks
-          .where((b) => b.metadata['sourceTag'] == 'sr')
-          .toList();
-      expect(srBlocks, hasLength(1),
-          reason: 'Expected one <sr> heading block');
+      final srBlocks =
+          chapter.blocks.where((b) => b.metadata['sourceTag'] == 'sr').toList();
+      expect(srBlocks, hasLength(1), reason: 'Expected one <sr> heading block');
       expect(srBlocks.first.kind, equals(DocumentBlockKind.heading));
       expect(srBlocks.first.text, contains('Genesis'));
     });
 
-    test('<nb> between verses produces paragraph block with sourceTag nb', () async {
+    test('<nb> between verses produces paragraph block with sourceTag nb',
+        () async {
       final book = await _parseFirstBook(_usfxNbParagraphBreak, 'USFX');
       expect(book, isNotNull);
       final chapter = book!.chapters.first;
 
-      final nbBlocks = chapter.blocks
-          .where((b) => b.metadata['sourceTag'] == 'nb')
-          .toList();
+      final nbBlocks =
+          chapter.blocks.where((b) => b.metadata['sourceTag'] == 'nb').toList();
       expect(nbBlocks, hasLength(1),
           reason: 'Expected one <nb> paragraph block between verses');
       expect(nbBlocks.first.kind, equals(DocumentBlockKind.paragraph));
@@ -1132,16 +1145,15 @@ void main() {
       expect(book, isNotNull);
       final chapter = book!.chapters.first;
 
-      final qlBlocks = chapter.blocks
-          .where((b) => b.metadata['sourceTag'] == 'ql')
-          .toList();
-      expect(qlBlocks, hasLength(1),
-          reason: 'Expected one <ql> poetry block');
+      final qlBlocks =
+          chapter.blocks.where((b) => b.metadata['sourceTag'] == 'ql').toList();
+      expect(qlBlocks, hasLength(1), reason: 'Expected one <ql> poetry block');
       expect(qlBlocks.first.kind, equals(DocumentBlockKind.poetry));
       expect(qlBlocks.first.text, equals('Selah.'));
     });
 
-    test('<fp> paragraph inside footnote contributes to footnote bodyText', () async {
+    test('<fp> paragraph inside footnote contributes to footnote bodyText',
+        () async {
       final book = await _parseFirstBook(_usfxFootnoteParagraph, 'USFX');
       final verse = _firstVerse(book!);
 
@@ -1171,9 +1183,8 @@ void main() {
       final verse = _firstVerse(book!);
 
       expect(verse, isNotNull);
-      final wordSpans = verse!.spans
-          .where((s) => s.metadata.containsKey('strongs'))
-          .toList();
+      final wordSpans =
+          verse!.spans.where((s) => s.metadata.containsKey('strongs')).toList();
       expect(wordSpans, isNotEmpty,
           reason: '<w src="..."> should populate strongs in span metadata');
       expect(wordSpans.first.metadata['strongs'], equals('H1254'));
@@ -1232,7 +1243,9 @@ void main() {
       expect(verse.references, hasLength(1));
     });
 
-    test('preserves origin ref from <reference type="source"> as a separate field', () async {
+    test(
+        'preserves origin ref from <reference type="source"> as a separate field',
+        () async {
       final book = await _parseFirstBook(_osisCrossRefWithOrigin, 'OSIS');
       final verse = _firstVerse(book!);
 
@@ -1304,7 +1317,9 @@ void main() {
       expect(headings.first.text, contains('Creation'));
     });
 
-    test('preserves stanza break block with stanzaBreak metadata from empty <l />', () async {
+    test(
+        'preserves stanza break block with stanzaBreak metadata from empty <l />',
+        () async {
       final book = await _parseFirstBook(_osisStanzaBreak, 'OSIS');
 
       expect(book, isNotNull);
@@ -1317,17 +1332,19 @@ void main() {
           reason: 'Expected a block with stanzaBreak=true from empty <l />');
     });
 
-    test('preserves non-Jesus speaker attribution in span metadata via <q who="...">', () async {
+    test(
+        'preserves non-Jesus speaker attribution in span metadata via <q who="...">',
+        () async {
       final book = await _parseFirstBook(_osisQuoteWho, 'OSIS');
       final verse = _firstVerse(book!);
 
       expect(verse!.spans, isNotEmpty);
-      final quoteSpans = verse.spans
-          .where((s) => s.metadata['quoteWho'] != null)
-          .toList();
+      final quoteSpans =
+          verse.spans.where((s) => s.metadata['quoteWho'] != null).toList();
 
       expect(quoteSpans, isNotEmpty,
-          reason: 'Expected spans with quoteWho metadata from <q who="Yahweh">');
+          reason:
+              'Expected spans with quoteWho metadata from <q who="Yahweh">');
       expect(quoteSpans.first.metadata['quoteWho'], equals('Yahweh'));
     });
 
@@ -1365,9 +1382,8 @@ void main() {
       final verse = _firstVerse(book!);
       expect(verse, isNotNull);
 
-      final wordSpans = verse!.spans
-          .where((s) => s.kind == VerseSpanKind.word)
-          .toList();
+      final wordSpans =
+          verse!.spans.where((s) => s.kind == VerseSpanKind.word).toList();
 
       expect(wordSpans, isNotEmpty,
           reason: 'Expected a word span from <w> tag');
@@ -1441,8 +1457,7 @@ void main() {
       final verse = _firstVerse(book!);
 
       expect(verse!.spans, isNotEmpty);
-      final boldSpans =
-          verse.spans.where((s) => s.kind == VerseSpanKind.bold);
+      final boldSpans = verse.spans.where((s) => s.kind == VerseSpanKind.bold);
       expect(boldSpans, isNotEmpty,
           reason: 'Expected bold span from <STYLE css="bold">');
       expect(boldSpans.first.text, contains('beginning'));

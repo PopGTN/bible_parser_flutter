@@ -197,6 +197,20 @@ void main() {
   </osisText>
 </osis>
 ''';
+    final sampleOsisExtendedHeadingTypesXml = '''
+<?xml version="1.0" encoding="UTF-8"?>
+<osis xmlns="http://www.bibletechnologies.net/2003/OSIS/namespace">
+  <osisText osisIDWork="TEST">
+    <div type="book" osisID="Ps">
+      <chapter osisID="Ps.119">
+        <title type="runningHead">Psalm 119</title>
+        <title type="acrostic">ALEPH</title>
+        <verse osisID="Ps.119.1">Blessed are the undefiled in the way.</verse>
+      </chapter>
+    </div>
+  </osisText>
+</osis>
+''';
     final sampleOsisMajorSectionParagraphXml = '''
 <?xml version="1.0" encoding="UTF-8"?>
 <osis xmlns="http://www.bibletechnologies.net/2003/OSIS/namespace">
@@ -369,7 +383,8 @@ void main() {
               block.kind == DocumentBlockKind.heading &&
               block.text.contains('Section Head') &&
               block.metadata['sourceTag'] == 'head' &&
-              block.metadata['subType'] == 'x-section',
+              block.metadata['subType'] == 'x-section' &&
+              block.level == 2,
         ),
         isTrue,
       );
@@ -509,6 +524,7 @@ void main() {
       expect(introTitle.metadata['type'], equals('main'));
       expect(introTitle.metadata['short'], equals('Psalms'));
       expect(introTitle.metadata['canonical'], equals('true'));
+      expect(introTitle.level, equals(1));
 
       final chapterTitle = psalms.chapters.first.blocks.firstWhere(
         (block) => block.text.contains('ALEPH.'),
@@ -517,23 +533,78 @@ void main() {
       expect(chapterTitle.metadata['type'], equals('psalm'));
       expect(chapterTitle.metadata['canonical'], equals('true'));
       expect(chapterTitle.metadata['beforeVerse'], equals('1'));
+      expect(chapterTitle.level, equals(2));
     });
 
     test('OsisParser treats x-ms paragraph markers as headings', () async {
       final parser = OsisParser(sampleOsisMajorSectionParagraphXml);
 
       final chapter = (await parser.parseBooks().toList()).first.chapters.first;
-      expect(
-        chapter.blocks.any(
-          (block) =>
-              block.kind == DocumentBlockKind.heading &&
-              block.text.contains('Book I') &&
-              block.metadata['sourceTag'] == 'p' &&
-              block.metadata['type'] == 'x-ms' &&
-              block.metadata['beforeVerse'] == '1',
-        ),
-        isTrue,
+      final block = chapter.blocks.firstWhere(
+        (block) =>
+            block.kind == DocumentBlockKind.heading &&
+            block.text.contains('Book I') &&
+            block.metadata['sourceTag'] == 'p',
       );
+      expect(block.metadata['type'], equals('x-ms'));
+      expect(block.metadata['beforeVerse'], equals('1'));
+      expect(block.level, equals(1));
+    });
+
+    test('OsisParser keeps per-cell table attributes and header rows',
+        () async {
+      const xml = '''
+<?xml version="1.0" encoding="UTF-8"?>
+<osis xmlns="http://www.bibletechnologies.net/2003/OSIS/namespace">
+  <osisText osisIDWork="TEST">
+    <div type="book" osisID="Gen">
+      <chapter osisID="Gen.1">
+        <table>
+          <row>
+            <cell role="label">Day</cell>
+            <cell role="label">Work</cell>
+          </row>
+          <row>
+            <cell role="data">One</cell>
+            <cell>Light</cell>
+          </row>
+        </table>
+        <verse osisID="Gen.1.1">In the beginning.</verse>
+      </chapter>
+    </div>
+  </osisText>
+</osis>
+''';
+      final chapter =
+          (await OsisParser(xml).parseBooks().toList()).first.chapters.first;
+      final rows = chapter.blocks
+          .where((block) => block.kind == DocumentBlockKind.tableRow)
+          .toList();
+
+      expect(rows, hasLength(2));
+      expect(rows[0].metadata['role'], equals('label'));
+      expect(rows[0].metadata['cellRoles'], equals('label\tlabel'));
+      expect(rows[1].metadata.containsKey('role'), isFalse);
+      expect(rows[1].metadata['cellRoles'], equals('data\t'));
+    });
+
+    test('OsisParser preserves extended heading title types', () async {
+      final parser = OsisParser(sampleOsisExtendedHeadingTypesXml);
+
+      final chapter = (await parser.parseBooks().toList()).first.chapters.first;
+      final runningHead = chapter.blocks.firstWhere(
+        (block) => block.metadata['type'] == 'runningHead',
+      );
+      expect(runningHead.kind, equals(DocumentBlockKind.heading));
+      expect(runningHead.metadata['sourceTag'], equals('title'));
+      expect(runningHead.level, equals(3));
+
+      final acrostic = chapter.blocks.firstWhere(
+        (block) => block.metadata['type'] == 'acrostic',
+      );
+      expect(acrostic.kind, equals(DocumentBlockKind.heading));
+      expect(acrostic.metadata['sourceTag'], equals('title'));
+      expect(acrostic.level, equals(3));
     });
 
     test('OsisParser preserves empty poetry-line markers', () async {
@@ -661,6 +732,47 @@ void main() {
       <d>A Psalm-style line</d>
       <v id="1">In the beginning was the Word.</v>
     </c>
+  </book>
+</usfx>
+''';
+    final sampleUsfxDeepSectionHeadingXml = '''
+<?xml version="1.0" encoding="UTF-8"?>
+<usfx>
+  <book id="JHN">
+    <c id="1">
+      <s3>Third-level section</s3>
+      <s4>Fourth-level section</s4>
+      <v id="1">In the beginning was the Word.</v>
+    </c>
+  </book>
+</usfx>
+''';
+
+    final sampleUsfxHeadingBeforeChapterXml = '''
+<?xml version="1.0" encoding="UTF-8"?>
+<usfx>
+  <book id="JHN">
+    <c id="1"/>
+    <v id="1"/>First chapter.<ve/>
+    <s>Heading Before Chapter Two</s>
+    <c id="2"/>
+    <v id="1"/>Second chapter.<ve/>
+  </book>
+</usfx>
+''';
+
+    final sampleUsfxNoVerseEndXml = '''
+<?xml version="1.0" encoding="UTF-8"?>
+<usfx>
+  <book id="JHN">
+    <c id="1"/>
+    <p sfm="q2"/>
+    <v id="1"/>First verse.
+    <v id="2"/>Second verse.
+    <s>Mid Heading</s>
+    <v id="3"/>Third verse.
+    <c id="2"/>
+    <v id="1"/>Chapter two.
   </book>
 </usfx>
 ''';
@@ -925,6 +1037,86 @@ void main() {
         isTrue,
       );
     });
+
+    test('UsfxParser preserves deep section heading levels', () async {
+      final parser = UsfxParser(sampleUsfxDeepSectionHeadingXml);
+
+      final chapter = (await parser.parseBooks().toList()).first.chapters.first;
+      final s3 = chapter.blocks.firstWhere(
+        (block) => block.metadata['sourceTag'] == 's3',
+      );
+      final s4 = chapter.blocks.firstWhere(
+        (block) => block.metadata['sourceTag'] == 's4',
+      );
+
+      expect(s3.kind, equals(DocumentBlockKind.heading));
+      expect(s3.level, equals(3));
+      expect(s3.metadata['beforeVerse'], equals('1'));
+
+      expect(s4.kind, equals(DocumentBlockKind.heading));
+      expect(s4.level, equals(4));
+      expect(s4.metadata['beforeVerse'], equals('1'));
+    });
+
+    test('UsfxParser carries headings before <c> into the next chapter',
+        () async {
+      final parser = UsfxParser(sampleUsfxHeadingBeforeChapterXml);
+
+      final chapters = (await parser.parseBooks().toList()).first.chapters;
+      expect(chapters, hasLength(2));
+      expect(
+        chapters.first.blocks.any(
+          (block) => block.text == 'Heading Before Chapter Two',
+        ),
+        isFalse,
+      );
+      final heading = chapters[1].blocks.firstWhere(
+            (block) => block.text == 'Heading Before Chapter Two',
+          );
+      expect(heading.kind, equals(DocumentBlockKind.heading));
+      expect(heading.metadata['beforeVerse'], equals('1'));
+    });
+
+    test('UsfxParser keeps milestone verses that lack <ve/> markers', () async {
+      final chapters =
+          (await UsfxParser(sampleUsfxNoVerseEndXml).parseBooks().toList())
+              .first
+              .chapters;
+
+      expect(chapters, hasLength(2));
+      expect(chapters[0].verses.map((v) => v.text),
+          equals(['First verse.', 'Second verse.', 'Third verse.']));
+      expect(chapters[1].verses.map((v) => v.text), equals(['Chapter two.']));
+
+      final heading = chapters[0].blocks.firstWhere(
+            (block) => block.text == 'Mid Heading',
+          );
+      expect(heading.kind, equals(DocumentBlockKind.heading));
+      expect(heading.metadata['beforeVerse'], equals('3'));
+    });
+
+    test('UsfxParser streams milestone verses without heading text', () async {
+      final verses =
+          await UsfxParser(sampleUsfxNoVerseEndXml).parseVerses().toList();
+
+      expect(verses.map((v) => '${v.chapterNum}:${v.num}'),
+          equals(['1:1', '1:2', '1:3', '2:1']));
+      expect(verses.any((v) => v.text.contains('Mid Heading')), isFalse);
+    });
+
+    test('UsfxParser records quote level for poetry paragraph markers',
+        () async {
+      final chapter =
+          (await UsfxParser(sampleUsfxNoVerseEndXml).parseBooks().toList())
+              .first
+              .chapters
+              .first;
+      final poetry = chapter.blocks.firstWhere(
+        (block) => block.metadata['style'] == 'q2',
+      );
+      expect(poetry.kind, equals(DocumentBlockKind.poetry));
+      expect(poetry.metadata['quoteLevel'], equals('2'));
+    });
   });
 
   group('ZXBML Parser Tests', () {
@@ -1074,8 +1266,7 @@ void main() {
         isTrue,
       );
       expect(
-        verse.spans
-            .any((span) => span.kind == VerseSpanKind.italic),
+        verse.spans.any((span) => span.kind == VerseSpanKind.italic),
         isTrue,
       );
       expect(
@@ -1139,7 +1330,8 @@ void main() {
               block.text.contains('The Witness') &&
               block.metadata['sourceTag'] == 'CAPTION' &&
               block.metadata['vref'] == '1' &&
-              block.metadata['type'] == 'outline',
+              block.metadata['type'] == 'outline' &&
+              block.level == 2,
         ),
         isTrue,
       );
@@ -1155,7 +1347,8 @@ void main() {
               block.kind == DocumentBlockKind.heading &&
               block.text.contains('Sample Bible') &&
               block.metadata['sourceTag'] == 'title' &&
-              block.metadata['scope'] == 'bible',
+              block.metadata['scope'] == 'bible' &&
+              block.level == 1,
         ),
         isTrue,
       );

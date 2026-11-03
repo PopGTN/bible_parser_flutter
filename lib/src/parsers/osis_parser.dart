@@ -138,6 +138,7 @@ class OsisParser extends BaseParser {
     Map<String, String> currentTableMetadata = const {};
     Map<String, String> currentTableRowMetadata = const {};
     Map<String, String> currentTableCellMetadata = const {};
+    final currentTableRowCellMetadata = <Map<String, String>>[];
     DocumentBlock? pendingParagraphBlock;
     final List<Map<String, String>> listMetadataStack = <Map<String, String>>[];
     final List<String> currentTableRowCells = <String>[];
@@ -209,6 +210,10 @@ class OsisParser extends BaseParser {
                     pendingParagraphBlock.metadata,
                   ),
                   text: currentParagraphText.trim(),
+                  level: _headingLevelForMetadata(
+                    pendingParagraphBlock.metadata,
+                    sourceTag: pendingParagraphBlock.metadata['sourceTag'],
+                  ),
                   metadata: {
                     ...pendingParagraphBlock.metadata,
                     if (currentParagraphEmptyLineCount > 0)
@@ -369,6 +374,7 @@ class OsisParser extends BaseParser {
               insideTable) {
             insideTableRow = true;
             currentTableRowCells.clear();
+            currentTableRowCellMetadata.clear();
             currentTableRowIndex++;
             currentTableRowMetadata = {
               ...currentTableMetadata,
@@ -382,12 +388,7 @@ class OsisParser extends BaseParser {
               insideTableRow) {
             insideTableCell = true;
             currentTableCellText = '';
-            currentTableCellMetadata = {
-              ...currentTableRowMetadata,
-              ..._tableCellMetadataFromEvent(event),
-              'sourceTag': 'cell',
-              'cellIndex': (currentTableRowCells.length + 1).toString(),
-            };
+            currentTableCellMetadata = _tableCellMetadataFromEvent(event);
           } else if (event.name == 'div' &&
               currentBook != null &&
               !_isBookStart(event)) {
@@ -474,6 +475,10 @@ class OsisParser extends BaseParser {
                   DocumentBlock(
                     kind: _titleBlockKind(currentTitleType),
                     text: titleText,
+                    level: _headingLevelForMetadata(
+                      currentTitleMetadata,
+                      sourceTag: 'title',
+                    ),
                     metadata: {
                       ..._currentSectionMetadata(sectionDivMetadataStack),
                       ...currentTitleMetadata,
@@ -486,6 +491,10 @@ class OsisParser extends BaseParser {
                   DocumentBlock(
                     kind: DocumentBlockKind.heading,
                     text: titleText,
+                    level: _headingLevelForMetadata(
+                      currentTitleMetadata,
+                      sourceTag: 'title',
+                    ),
                     metadata: {
                       ..._currentSectionMetadata(sectionDivMetadataStack),
                       ...currentTitleMetadata,
@@ -507,6 +516,10 @@ class OsisParser extends BaseParser {
                 kind:
                     _headBlockKind(currentHeadMetadata, currentChapter == null),
                 text: headText,
+                level: _headingLevelForMetadata(
+                  currentHeadMetadata,
+                  sourceTag: 'head',
+                ),
                 metadata: {
                   ..._currentSectionMetadata(sectionDivMetadataStack),
                   ...currentHeadMetadata,
@@ -528,6 +541,10 @@ class OsisParser extends BaseParser {
               final block = DocumentBlock(
                 kind: DocumentBlockKind.heading,
                 text: speakerText,
+                level: _headingLevelForMetadata(
+                  currentSpeakerMetadata,
+                  sourceTag: 'speaker',
+                ),
                 metadata: {
                   ..._currentSectionMetadata(sectionDivMetadataStack),
                   ...currentSpeakerMetadata,
@@ -666,6 +683,7 @@ class OsisParser extends BaseParser {
               currentVerse == null &&
               insideTableRow) {
             currentTableRowCells.add(currentTableCellText.trim());
+            currentTableRowCellMetadata.add(currentTableCellMetadata);
             insideTableCell = false;
             currentTableCellText = '';
             currentTableCellMetadata = const {};
@@ -681,7 +699,16 @@ class OsisParser extends BaseParser {
                 ...currentTableRowMetadata,
                 'cellCount': currentTableRowCells.length.toString(),
                 'cells': currentTableRowCells.join('\t'),
+                ..._cellAttributeColumns(currentTableRowCellMetadata),
               };
+              // A row whose cells are all labels is a header row, even when
+              // the `<row>` element itself carries no role.
+              if (!rowMetadata.containsKey('role') &&
+                  currentTableRowCellMetadata.isNotEmpty &&
+                  currentTableRowCellMetadata
+                      .every((cell) => cell['cellRole'] == 'label')) {
+                rowMetadata['role'] = 'label';
+              }
               currentTableRows.add(
                 DocumentBlock(
                   kind: DocumentBlockKind.tableRow,
@@ -692,6 +719,7 @@ class OsisParser extends BaseParser {
             }
             insideTableRow = false;
             currentTableRowCells.clear();
+            currentTableRowCellMetadata.clear();
             currentTableRowMetadata = const {};
           } else if (event.name == 'table' && currentBook != null) {
             if (insideTable && currentTableRows.isNotEmpty) {
@@ -722,6 +750,7 @@ class OsisParser extends BaseParser {
             currentTableCellMetadata = const {};
             currentTableCellText = '';
             currentTableRowCells.clear();
+            currentTableRowCellMetadata.clear();
             currentTableRows.clear();
           } else if (event.name == 'list' && currentBook != null) {
             if (listMetadataStack.isNotEmpty) {
@@ -1393,6 +1422,10 @@ class OsisParser extends BaseParser {
     if (type != null && type.isNotEmpty) {
       metadata['type'] = type;
     }
+    final subType = _attributeValue(event, 'subType');
+    if (subType != null && subType.isNotEmpty) {
+      metadata['subType'] = subType;
+    }
     final short = _attributeValue(event, 'short');
     if (short != null && short.isNotEmpty) {
       metadata['short'] = short;
@@ -1400,6 +1433,10 @@ class OsisParser extends BaseParser {
     final canonical = _attributeValue(event, 'canonical');
     if (canonical != null && canonical.isNotEmpty) {
       metadata['canonical'] = canonical;
+    }
+    final level = _attributeValue(event, 'level');
+    if (level != null && level.isNotEmpty) {
+      metadata['level'] = level;
     }
     return metadata;
   }
@@ -1449,7 +1486,28 @@ class OsisParser extends BaseParser {
     if (type != null && type.isNotEmpty) {
       metadata['rowType'] = type;
     }
+    // OSIS `<row role="label">` marks a header row; the reader keys on `role`.
+    final role = _attributeValue(event, 'role');
+    if (role != null && role.isNotEmpty) {
+      metadata['role'] = role;
+    }
     return metadata;
+  }
+
+  /// Flattens per-cell attributes into tab-separated columns aligned with the
+  /// row's `cells` value (e.g. `cellRoles: "label\tdata"`). Columns where no
+  /// cell has a value are omitted.
+  Map<String, String> _cellAttributeColumns(List<Map<String, String>> cells) {
+    final columns = <String, String>{};
+    for (final (key, column) in const [
+      ('cellRole', 'cellRoles'),
+      ('cellType', 'cellTypes'),
+    ]) {
+      if (cells.any((cell) => cell.containsKey(key))) {
+        columns[column] = cells.map((cell) => cell[key] ?? '').join('\t');
+      }
+    }
+    return columns;
   }
 
   Map<String, String> _tableCellMetadataFromEvent(XmlStartElementEvent event) {
@@ -1673,6 +1731,49 @@ class OsisParser extends BaseParser {
       default:
         return DocumentBlockKind.heading;
     }
+  }
+
+  // Keyword → heading level, checked in order (most specific first) against
+  // the element's type/subType/section attributes and source tag.
+  static const _level1HeadingKeywords = ['x-ms', 'major', 'main'];
+  static const _level3HeadingKeywords = [
+    'runninghead',
+    'running-head',
+    'speaker',
+    'parallel',
+    'subsection',
+    'sub-section',
+    'acrostic',
+  ];
+  static const _level2HeadingKeywords = [
+    'section',
+    'psalm',
+    'caption',
+    'outline',
+    'head',
+  ];
+
+  int? _headingLevelForMetadata(
+    Map<String, String> metadata, {
+    String? sourceTag,
+  }) {
+    final explicitLevel = int.tryParse(metadata['level'] ?? '');
+    if (explicitLevel != null && explicitLevel > 0) return explicitLevel;
+
+    final combined = [
+      metadata['type'],
+      metadata['subType'],
+      metadata['sectionType'],
+      metadata['sectionSubType'],
+      sourceTag,
+    ].whereType<String>().join(' ').toLowerCase();
+
+    bool matchesAny(List<String> keywords) => keywords.any(combined.contains);
+
+    if (matchesAny(_level1HeadingKeywords)) return 1;
+    if (matchesAny(_level3HeadingKeywords)) return 3;
+    if (matchesAny(_level2HeadingKeywords)) return 2;
+    return null;
   }
 
   String? _attributeValue(XmlStartElementEvent event, String name) {

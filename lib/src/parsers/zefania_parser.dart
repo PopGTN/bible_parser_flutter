@@ -284,14 +284,13 @@ class ZefaniaParser extends BaseParser {
           } else if (insideInformation && currentInformationTag == event.name) {
             final text = currentInformationText.trim();
             if (text.isNotEmpty) {
+              final metadata = {'sourceTag': event.name, 'scope': 'bible'};
               pendingBibleInformationBlocks.add(
                 DocumentBlock(
                   kind: _informationBlockKind(event.name),
                   text: text,
-                  metadata: {
-                    'sourceTag': event.name,
-                    'scope': 'bible',
-                  },
+                  level: _headingLevelFromMetadata(metadata),
+                  metadata: metadata,
                 ),
               );
             }
@@ -309,6 +308,7 @@ class ZefaniaParser extends BaseParser {
                 DocumentBlock(
                   kind: DocumentBlockKind.introduction,
                   text: text,
+                  level: _headingLevelFromMetadata(currentPrologMetadata),
                   metadata: currentPrologMetadata,
                 ),
               );
@@ -325,6 +325,7 @@ class ZefaniaParser extends BaseParser {
                 DocumentBlock(
                   kind: DocumentBlockKind.heading,
                   text: text,
+                  level: _headingLevelFromMetadata(currentCaptionMetadata),
                   metadata: currentCaptionMetadata,
                 ),
               );
@@ -792,6 +793,29 @@ class ZefaniaParser extends BaseParser {
       }
     }
     return metadata;
+  }
+
+  int? _headingLevelFromMetadata(Map<String, String> metadata) {
+    final explicitLevel = int.tryParse(metadata['level'] ?? '');
+    if (explicitLevel != null && explicitLevel > 0) return explicitLevel;
+
+    final sourceTag = (metadata['sourceTag'] ?? '').toLowerCase();
+    final type = (metadata['type'] ?? '').toLowerCase();
+    final combined = '$sourceTag $type';
+
+    if (sourceTag == 'title' || sourceTag == 'subject') {
+      return 1;
+    }
+    if (sourceTag == 'caption') {
+      return type.contains('sub') ? 3 : 2;
+    }
+    if (combined.contains('major')) {
+      return 1;
+    }
+    if (combined.contains('section') || combined.contains('outline')) {
+      return 2;
+    }
+    return null;
   }
 
   DocumentBlockKind _informationBlockKind(String tagName) {

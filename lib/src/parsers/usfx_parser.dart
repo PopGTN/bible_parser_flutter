@@ -154,6 +154,7 @@ class UsfxParser extends BaseParser {
     int? currentStructuredBlockLevel;
     Map<String, String> currentChapterParagraphMetadata = const {};
     DocumentBlock? pendingChapterParagraphBlock;
+    final pendingChapterStructuredBlocks = <DocumentBlock>[];
 
     // Table state
     bool insideTable = false;
@@ -183,10 +184,19 @@ class UsfxParser extends BaseParser {
             final chapterNum =
                 int.tryParse(_attributeValue(event, 'id') ?? '') ?? 1;
 
+            // Milestone verses written without `<ve/>` end at the next `<c>`.
+            if (currentVerse != null && currentChapter != null) {
+              currentChapter.addVerse(currentVerse);
+              currentVerse = null;
+            }
+
             if (currentChapter != null && chapterNum != currentChapter.num) {
               currentBook.addChapter(currentChapter);
               currentChapter = null;
             }
+
+            // Headings/paragraph markers that appear before `<c>` belong to the
+            // new chapter: leave them pending so they anchor to its first verse.
 
             currentChapter = Chapter(
               num: chapterNum,
@@ -198,20 +208,27 @@ class UsfxParser extends BaseParser {
               currentChapter != null) {
             final verseNum =
                 int.tryParse(_attributeValue(event, 'id') ?? '') ?? 1;
+            // Milestone verses written without `<ve/>` end at the next `<v>`.
+            if (currentVerse != null) {
+              currentChapter.addVerse(currentVerse);
+            }
+            // Flush any pending section headings before the first verse that
+            // follows them, so they render in-line rather than at the chapter top.
+            for (final block in pendingChapterStructuredBlocks) {
+              currentChapter.blocks.add(_anchorBeforeVerse(block, verseNum));
+            }
+            pendingChapterStructuredBlocks.clear();
             if (pendingChapterParagraphBlock != null) {
               // USFX often uses `<p>` as a marker that the next verse starts a
               // new paragraph. Preserve that boundary instead of forcing the
               // app to guess paragraph breaks later.
               currentChapter.blocks.add(
-                DocumentBlock(
+                _anchorBeforeVerse(
+                  pendingChapterParagraphBlock,
+                  verseNum,
                   kind: _paragraphKindFromMetadata(
                     pendingChapterParagraphBlock.metadata,
                   ),
-                  text: pendingChapterParagraphBlock.text,
-                  metadata: {
-                    ...pendingChapterParagraphBlock.metadata,
-                    'beforeVerse': verseNum.toString(),
-                  },
                 ),
               );
               pendingChapterParagraphBlock = null;
@@ -243,8 +260,10 @@ class UsfxParser extends BaseParser {
                 : null;
           } else if (event.name == 'fr' && insideFootnote) {
             insideFootnoteLabel = true;
-          } else if ((event.name == 'ft' || event.name == 'fk' ||
-                  event.name == 'fv' || event.name == 'fp') &&
+          } else if ((event.name == 'ft' ||
+                  event.name == 'fk' ||
+                  event.name == 'fv' ||
+                  event.name == 'fp') &&
               insideFootnote) {
             insideFootnoteBody = true;
           } else if ((event.name == 'fq' || event.name == 'fqa') &&
@@ -275,7 +294,9 @@ class UsfxParser extends BaseParser {
             currentHeadingText = '';
           } else if (_isStructuredBlockTag(event.name) &&
               currentBook != null &&
-              currentVerse == null) {
+              // Section headings are captured even while a verse is open:
+              // files without `<ve/>` never close it before the heading.
+              (currentVerse == null || _isSectionHeadingTag(event.name))) {
             currentStructuredBlockTag = event.name;
             currentStructuredBlockText = '';
             currentStructuredBlockLevel = _structuredBlockLevel(event.name);
@@ -350,8 +371,10 @@ class UsfxParser extends BaseParser {
             insideBdTag = true;
           } else if (event.name == 'it' && currentVerse != null) {
             insideItTag = true;
-          } else if (event.name == 'fl' && currentVerse != null &&
-              !insideFootnote && !insideCrossReference) {
+          } else if (event.name == 'fl' &&
+              currentVerse != null &&
+              !insideFootnote &&
+              !insideCrossReference) {
             insideFlTag = true;
           } else if (event.name == 'k' && currentVerse != null) {
             insideKTag = true;
@@ -366,8 +389,17 @@ class UsfxParser extends BaseParser {
         } else if (event is XmlEndElementEvent) {
           if (event.name == 'book' && currentBook != null) {
             if (currentChapter != null) {
+              if (currentVerse != null) currentChapter.addVerse(currentVerse);
               currentBook.addChapter(currentChapter);
             }
+            // Trailing headings with no following verse stay with the last
+            // chapter (unanchored) rather than leaking into the next book.
+            final chapters = currentBook.chapters;
+            if (chapters.isNotEmpty) {
+              chapters.last.blocks.addAll(pendingChapterStructuredBlocks);
+            }
+            pendingChapterStructuredBlocks.clear();
+            pendingChapterParagraphBlock = null;
             yield currentBook;
             currentBook = null;
             currentChapter = null;
@@ -375,6 +407,10 @@ class UsfxParser extends BaseParser {
           } else if (event.name == 'c' &&
               currentBook != null &&
               currentChapter != null) {
+            if (currentVerse != null) {
+              currentChapter.addVerse(currentVerse);
+              currentVerse = null;
+            }
             currentBook.addChapter(currentChapter);
             currentChapter = null;
           } else if (event.name == 'v' &&
@@ -425,8 +461,10 @@ class UsfxParser extends BaseParser {
             footnoteSpanIndex = null;
           } else if (event.name == 'fr') {
             insideFootnoteLabel = false;
-          } else if (event.name == 'ft' || event.name == 'fk' ||
-              event.name == 'fv' || event.name == 'fp') {
+          } else if (event.name == 'ft' ||
+              event.name == 'fk' ||
+              event.name == 'fv' ||
+              event.name == 'fp') {
             insideFootnoteBody = false;
           } else if (event.name == 'fq' || event.name == 'fqa') {
             insideFootnoteQuote = false;
@@ -444,8 +482,9 @@ class UsfxParser extends BaseParser {
                   label: currentReferenceText,
                   target: currentReferenceTarget,
                   marker: referenceMarker,
-                  originRef:
-                      currentXoText.trim().isEmpty ? null : currentXoText.trim(),
+                  originRef: currentXoText.trim().isEmpty
+                      ? null
+                      : currentXoText.trim(),
                   spanIndex: referenceSpanIndex,
                 ),
               );
@@ -517,8 +556,11 @@ class UsfxParser extends BaseParser {
               // document structure without needing raw USFX-specific logic.
               if (currentChapter == null) {
                 currentBook.introductionBlocks.add(block);
-              } else if (currentVerse == null) {
-                currentChapter.blocks.add(block);
+              } else {
+                // Queue the block so it gets a `beforeVerse` annotation when
+                // the next `<v>` tag fires, placing it inline rather than at
+                // the chapter top.
+                pendingChapterStructuredBlocks.add(block);
               }
             }
             currentStructuredBlockTag = null;
@@ -660,7 +702,8 @@ class UsfxParser extends BaseParser {
             currentTableCellText = _appendText(currentTableCellText, cleaned);
           } else if (currentStructuredBlockTag != null &&
               currentBook != null &&
-              currentVerse == null) {
+              (currentVerse == null ||
+                  _isSectionHeadingTag(currentStructuredBlockTag))) {
             currentStructuredBlockText = _appendText(
               currentStructuredBlockText,
               cleaned,
@@ -744,6 +787,7 @@ class UsfxParser extends BaseParser {
     bool insideItTag = false;
     bool insideFlTag = false;
     bool insideKTag = false;
+    int sectionHeadingDepth = 0;
     final List<int?> quoteLevels = <int?>[];
     final List<String?> quoteWhoStack = <String?>[];
     final List<bool> quoteLineStarts = <bool>[];
@@ -777,11 +821,19 @@ class UsfxParser extends BaseParser {
 
       for (final event in events) {
         if (event is XmlStartElementEvent) {
-          if (event.name == 'book') {
+          if (_isSectionHeadingTag(event.name) && !event.isSelfClosing) {
+            // Heading text is document structure, never verse text.
+            sectionHeadingDepth++;
+          } else if (event.name == 'book') {
             final bookId = _attributeValue(event, 'id')?.toLowerCase() ?? '';
             if (bookId.isEmpty) continue;
             currentBookId = bookId;
           } else if (event.name == 'c' && currentBookId != null) {
+            // Milestone verses written without `<ve/>` end at the next `<c>`.
+            if (currentVerse != null) {
+              yield currentVerse;
+              currentVerse = null;
+            }
             currentChapterNum =
                 int.tryParse(_attributeValue(event, 'id') ?? '') ?? 1;
           } else if (event.name == 'v' &&
@@ -789,6 +841,8 @@ class UsfxParser extends BaseParser {
               currentChapterNum != null) {
             final verseNum =
                 int.tryParse(_attributeValue(event, 'id') ?? '') ?? 1;
+            // Milestone verses written without `<ve/>` end at the next `<v>`.
+            if (currentVerse != null) yield currentVerse;
             currentVerse = _createVerse(
               verseNum: verseNum,
               chapterNum: currentChapterNum,
@@ -815,8 +869,10 @@ class UsfxParser extends BaseParser {
                 : null;
           } else if (event.name == 'fr' && insideFootnote) {
             insideFootnoteLabel = true;
-          } else if ((event.name == 'ft' || event.name == 'fk' ||
-                  event.name == 'fv' || event.name == 'fp') &&
+          } else if ((event.name == 'ft' ||
+                  event.name == 'fk' ||
+                  event.name == 'fv' ||
+                  event.name == 'fp') &&
               insideFootnote) {
             insideFootnoteBody = true;
           } else if ((event.name == 'fq' || event.name == 'fqa') &&
@@ -855,8 +911,10 @@ class UsfxParser extends BaseParser {
             insideBdTag = true;
           } else if (event.name == 'it' && currentVerse != null) {
             insideItTag = true;
-          } else if (event.name == 'fl' && currentVerse != null &&
-              !insideFootnote && !insideCrossReference) {
+          } else if (event.name == 'fl' &&
+              currentVerse != null &&
+              !insideFootnote &&
+              !insideCrossReference) {
             insideFlTag = true;
           } else if (event.name == 'k' && currentVerse != null) {
             insideKTag = true;
@@ -869,7 +927,12 @@ class UsfxParser extends BaseParser {
             currentWordMetadata = _wordMetadataFromEvent(event);
           }
         } else if (event is XmlEndElementEvent) {
-          if (event.name == 'v' && currentVerse != null) {
+          if (_isSectionHeadingTag(event.name) && sectionHeadingDepth > 0) {
+            sectionHeadingDepth--;
+          } else if ((event.name == 'v' ||
+                  event.name == 'c' ||
+                  event.name == 'book') &&
+              currentVerse != null) {
             yield currentVerse;
             currentVerse = null;
           } else if (event.name == 'f' || event.name == 'fe') {
@@ -915,8 +978,10 @@ class UsfxParser extends BaseParser {
             footnoteSpanIndex = null;
           } else if (event.name == 'fr') {
             insideFootnoteLabel = false;
-          } else if (event.name == 'ft' || event.name == 'fk' ||
-              event.name == 'fv' || event.name == 'fp') {
+          } else if (event.name == 'ft' ||
+              event.name == 'fk' ||
+              event.name == 'fv' ||
+              event.name == 'fp') {
             insideFootnoteBody = false;
           } else if (event.name == 'fq' || event.name == 'fqa') {
             insideFootnoteQuote = false;
@@ -934,8 +999,9 @@ class UsfxParser extends BaseParser {
                   label: currentReferenceText,
                   target: currentReferenceTarget,
                   marker: referenceMarker,
-                  originRef:
-                      currentXoText.trim().isEmpty ? null : currentXoText.trim(),
+                  originRef: currentXoText.trim().isEmpty
+                      ? null
+                      : currentXoText.trim(),
                   spanIndex: referenceSpanIndex,
                 ),
               );
@@ -984,7 +1050,9 @@ class UsfxParser extends BaseParser {
           } else if (event.name == 'w') {
             currentWordMetadata = null;
           }
-        } else if (event is XmlTextEvent && currentVerse != null) {
+        } else if (event is XmlTextEvent &&
+            currentVerse != null &&
+            sectionHeadingDepth == 0) {
           final cleaned = _normalizeInlineText(event.value);
           if (cleaned.isEmpty) continue;
 
@@ -1005,6 +1073,9 @@ class UsfxParser extends BaseParser {
             }
           } else if (insideCrossReference) {
             currentReferenceText = _appendText(currentReferenceText, cleaned);
+            if (insideXoTag) {
+              currentXoText = _appendText(currentXoText, cleaned);
+            }
           } else {
             currentVerse = _appendVerseText(
               currentVerse,
@@ -1129,6 +1200,20 @@ class UsfxParser extends BaseParser {
     );
   }
 
+  /// Returns a copy of [block] tagged to render immediately before [verseNum].
+  DocumentBlock _anchorBeforeVerse(
+    DocumentBlock block,
+    int verseNum, {
+    DocumentBlockKind? kind,
+  }) {
+    return DocumentBlock(
+      kind: kind ?? block.kind,
+      text: block.text,
+      level: block.level,
+      metadata: {...block.metadata, 'beforeVerse': verseNum.toString()},
+    );
+  }
+
   String? _attributeValue(XmlStartElementEvent event, String name) {
     for (final attr in event.attributes) {
       if (attr.name == name) return attr.value;
@@ -1229,7 +1314,8 @@ class UsfxParser extends BaseParser {
 
   Map<String, String>? _wordMetadataFromEvent(XmlStartElementEvent event) {
     final metadata = <String, String>{};
-    final strongs = _attributeValue(event, 's') ?? _attributeValue(event, 'src');
+    final strongs =
+        _attributeValue(event, 's') ?? _attributeValue(event, 'src');
     if (strongs != null && strongs.isNotEmpty) {
       metadata['strongs'] = strongs;
     }
@@ -1250,6 +1336,8 @@ class UsfxParser extends BaseParser {
         _attributeValue(event, 'sfm') ?? _attributeValue(event, 'style');
     if (style != null && style.isNotEmpty) {
       metadata['style'] = style;
+      final quoteLevel = _inferUsfxParagraphQuoteLevel(style);
+      if (quoteLevel != null) metadata['quoteLevel'] = quoteLevel;
     }
     return metadata;
   }
@@ -1271,6 +1359,14 @@ class UsfxParser extends BaseParser {
       r'^(imt\d*|mt\d*|mte\d*|is\d*|ipi?|im|imi|iot|io\d*|ie|ili?\d*|li\d*|pi\d*|mi|ms\d*|sr|s\d*|r|sp|cl|cd|d|ql|qm\d*|qr\d*|qc)$',
       caseSensitive: false,
     ).hasMatch(tagName);
+  }
+
+  /// Section-heading tags that may appear between milestone verses.
+  /// Paragraph-like structured tags (`li`, `pi`, `qm`, ...) are excluded
+  /// because their content is verse text.
+  bool _isSectionHeadingTag(String tagName) {
+    return RegExp(r'^(s\d*|ms\d*|sr|r|sp)$', caseSensitive: false)
+        .hasMatch(tagName);
   }
 
   int? _structuredBlockLevel(String tagName) {
@@ -1313,7 +1409,8 @@ class UsfxParser extends BaseParser {
       // USFX indented and embedded-speech paragraph markers.
       return DocumentBlockKind.paragraph;
     }
-    if (normalized == 'd' || normalized == 'ql' ||
+    if (normalized == 'd' ||
+        normalized == 'ql' ||
         normalized.startsWith('qm') ||
         normalized.startsWith('qr') ||
         normalized == 'qc') {

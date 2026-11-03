@@ -9,6 +9,11 @@ Its job is to parse Bible XML into app-usable Dart models. Right now it supports
 - OSIS
 - Zefania
 
+It does not yet provide a production USFM parser backend. The app now
+recognizes USFM/ZIP import requests at the UI/repository boundary, but those
+paths intentionally stop with a clear "backend not connected yet" error until a
+separate Rust/C/native-backed USFM parser is introduced.
+
 The package is already usable for plain book/chapter/verse extraction, but it does not yet preserve all of the structured Bible metadata that richer Bible apps usually need.
 
 ## Public Surface
