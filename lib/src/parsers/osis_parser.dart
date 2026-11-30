@@ -467,10 +467,18 @@ class OsisParser extends BaseParser {
               // Normalize them into shared document structures instead of
               // leaking raw OSIS tags into the app layer.
               if (currentChapter == null) {
-                currentBook.tocLabels.add(
-                  TocLabel(
-                      text: titleText, level: currentBook.tocLabels.length + 1),
-                );
+                // Only the book's own title is a TOC label. Later titles
+                // before chapter 1 are introduction headings, not names.
+                final isBookTitle = currentBook.tocLabels.isEmpty &&
+                    (currentTitleType == null || currentTitleType == 'main');
+                if (isBookTitle) {
+                  currentBook.tocLabels
+                      .add(TocLabel(text: titleText, level: 1));
+                  final short = currentTitleMetadata['short']?.trim();
+                  if (short != null && short.isNotEmpty) {
+                    currentBook.shortTitle = short;
+                  }
+                }
                 currentBook.introductionBlocks.add(
                   DocumentBlock(
                     kind: _titleBlockKind(currentTitleType),

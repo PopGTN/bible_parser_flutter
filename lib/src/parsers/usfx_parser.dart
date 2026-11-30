@@ -514,6 +514,8 @@ class UsfxParser extends BaseParser {
                   level: currentTocLevel ?? 0,
                 ),
               );
+              // USFM \toc2 is the short book name.
+              if (currentTocLevel == 2) currentBook.shortTitle ??= text;
             }
             insideToc = false;
             currentTocText = '';
@@ -521,6 +523,8 @@ class UsfxParser extends BaseParser {
           } else if (event.name == 'h' && currentBook != null) {
             final text = currentHeadingText.trim();
             if (text.isNotEmpty) {
+              // USFM \h is the running header: the book's short name.
+              currentBook.shortTitle = text;
               // For now headings are normalized into introduction blocks.
               // This keeps the information without forcing raw USFX tags
               // into the app layer.

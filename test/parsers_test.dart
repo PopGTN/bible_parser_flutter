@@ -525,6 +525,9 @@ void main() {
       expect(introTitle.metadata['short'], equals('Psalms'));
       expect(introTitle.metadata['canonical'], equals('true'));
       expect(introTitle.level, equals(1));
+      expect(psalms.shortTitle, equals('Psalms'));
+      expect(psalms.tocLabels.map((l) => (l.text, l.level)),
+          equals([('The Book of Psalms', 1)]));
 
       final chapterTitle = psalms.chapters.first.blocks.firstWhere(
         (block) => block.text.contains('ALEPH.'),
@@ -534,6 +537,42 @@ void main() {
       expect(chapterTitle.metadata['canonical'], equals('true'));
       expect(chapterTitle.metadata['beforeVerse'], equals('1'));
       expect(chapterTitle.level, equals(2));
+    });
+
+    test('OsisParser keeps introduction headings out of the TOC labels',
+        () async {
+      final parser = OsisParser('''
+<?xml version="1.0" encoding="UTF-8"?>
+<osis xmlns="http://www.bibletechnologies.net/2003/OSIS/namespace">
+  <osisText osisIDWork="TEST">
+    <div type="book" osisID="Gen">
+      <title type="main">Das erste Buch Mose</title>
+      <title>Einleitung</title>
+      <chapter osisID="Gen.1">
+        <verse osisID="Gen.1.1">Am Anfang.</verse>
+      </chapter>
+    </div>
+  </osisText>
+</osis>
+''');
+      final genesis = (await parser.parseBooks().toList()).single;
+      expect(genesis.tocLabels.map((l) => l.text),
+          equals(['Das erste Buch Mose']));
+      expect(genesis.shortTitle, isNull);
+      expect(genesis.introductionBlocks.map((b) => b.text),
+          contains('Einleitung'));
+    });
+
+    test('UsfxParser falls back to toc level 2 for the short title', () async {
+      final parser = UsfxParser('''
+<?xml version="1.0" encoding="utf-8"?>
+<usfx>
+<book id="GEN"><toc level="1">Le livre de la Genèse</toc><toc level="2">Genèse</toc>
+<c id="1"/><p><v id="1"/>Au commencement.<ve/></p></book>
+</usfx>
+''');
+      final genesis = (await parser.parseBooks().toList()).single;
+      expect(genesis.shortTitle, equals('Genèse'));
     });
 
     test('OsisParser treats x-ms paragraph markers as headings', () async {
@@ -831,6 +870,8 @@ void main() {
 
       final genesis = books.last;
       expect(genesis.tocLabels.length, equals(2));
+      expect(genesis.shortTitle, equals('Genesis'));
+      expect(preface.shortTitle, equals('Preface'));
       expect(genesis.introductionBlocks.any((b) => b.text.contains('Genesis')),
           isTrue);
       expect(

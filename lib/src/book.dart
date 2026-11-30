@@ -6,22 +6,31 @@ import 'verse.dart';
 class Book {
   /// The unique identifier for the book (e.g., 'gen', 'exo').
   final String id;
-  
+
   /// The book number in canonical order.
   final int num;
-  
+
   /// The title of the book.
   final String title;
 
   /// Optional navigation labels or alternate titles for this book.
   final List<TocLabel> tocLabels;
 
+  /// The file's own short name for the book, for navigation and running
+  /// headers ("Genesis" rather than "The First Book of Moses..."), in the
+  /// translation's language. Null when the file has none.
+  ///
+  /// USFX: the `<h>` running header, else the level-2 `<toc>`.
+  /// OSIS: the `short` attribute of the book's main `<title>`.
+  /// Set while parsing, since these come after the book element opens.
+  String? shortTitle;
+
   /// Optional front matter or introduction blocks for this book.
   final List<DocumentBlock> introductionBlocks;
-  
+
   /// The chapters in this book.
   final List<Chapter> _chapters = [];
-  
+
   /// Creates a new book.
   Book({
     required this.id,
@@ -29,8 +38,9 @@ class Book {
     required this.title,
     this.tocLabels = const [],
     this.introductionBlocks = const [],
+    this.shortTitle,
   });
-  
+
   /// Creates a book from a map, typically from database results.
   factory Book.fromMap(Map<String, dynamic> map) {
     return Book(
@@ -39,7 +49,7 @@ class Book {
       title: map['title'] as String,
     );
   }
-  
+
   /// Converts this book to a map representation, typically for database storage.
   Map<String, dynamic> toMap() {
     return {
@@ -48,18 +58,19 @@ class Book {
       'title': title,
     };
   }
-  
+
   /// Adds a chapter to this book.
   void addChapter(Chapter chapter) {
     if (chapter.bookId != id) {
-      throw ArgumentError('Chapter book ID (${chapter.bookId}) does not match book ID ($id)');
+      throw ArgumentError(
+          'Chapter book ID (${chapter.bookId}) does not match book ID ($id)');
     }
     _chapters.add(chapter);
   }
-  
+
   /// Gets all chapters in this book.
   List<Chapter> get chapters => List.unmodifiable(_chapters);
-  
+
   /// Gets a chapter by its number.
   Chapter? getChapter(int chapterNum) {
     try {
@@ -68,7 +79,7 @@ class Book {
       return null;
     }
   }
-  
+
   /// Gets all verses in this book.
   List<Verse> get verses {
     final List<Verse> allVerses = [];
@@ -77,13 +88,14 @@ class Book {
     }
     return allVerses;
   }
-  
+
   /// Gets the number of chapters in this book.
   int get chapterCount => _chapters.length;
-  
+
   /// Gets the number of verses in this book.
   int get verseCount => verses.length;
-  
+
   @override
-  String toString() => '$title ($id) - $chapterCount chapters, $verseCount verses';
+  String toString() =>
+      '$title ($id) - $chapterCount chapters, $verseCount verses';
 }
